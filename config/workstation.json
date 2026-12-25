@@ -1,0 +1,47 @@
+{
+  "workstation": {
+    "tailscale_hostname": "workstation.example.ts.net",
+    "tailscale_ipv4": "100.64.0.1",
+    "lm_studio_port": 1234
+  },
+  "lm_studio": {
+    "version": "0.4.x",
+    "default_model": "qwen/qwen3-coder-30b",
+    "available_models": [
+      "meta/llama-3.3-70b",
+      "qwen/qwen3.6-35b-a3b",
+      "qwen/qwen3-coder-30b",
+      "mistralai/devstral-small-2507",
+      "baidu/ernie-4.5-21b-a3b",
+      "openai/gpt-oss-20b",
+      "deepseek/deepseek-r1-0528-qwen3-8b",
+      "google/gemma-3n-e4b",
+      "qwen/qwen3-4b-2507",
+      "qwen/qwen3-4b-thinking-2507",
+      "liquid/lfm2-1.2b"
+    ],
+    "embedding_models": [
+      "text-embedding-nomic-embed-text-v1.5"
+    ]
+  },
+  "litellm": {
+    "config_path": "/opt/sandcastles/config/litellm/config.yaml",
+    "version": "1.82.3-stable.patch.2"
+  },
+  "sandcastles": {
+    "root": "/opt/sandcastles",
+    "orchestrator_path": "/opt/sandcastles/services/api/src/lib/orchestrator.ts",
+    "router_path": "/opt/sandcastles/services/api/src/lib/router.ts"
+  },
+  "tailscale": {
+    "host_install": "docker-host",
+    "version": "1.96.4",
+    "node_hostname": "sandcastles-api",
+    "node_ipv4": "100.64.0.2",
+    "tailnet_status": "connected"
+  },
+  "wol": {
+    "tool": "npm:wake_on_lan",
+    "version": "1.0.0"
+  }
+}

@@ -1,0 +1,24 @@
+name: code-review
+description: Review code for bugs, style issues, and improvement opportunities
+instructions: |
+  You are performing a code review. Follow these steps:
+  1. Read the code carefully, understanding its purpose and structure.
+  2. Identify bugs: logic errors, off-by-one mistakes, unhandled edge cases.
+  3. Identify style issues: naming, formatting, unused variables, dead code.
+  4. Identify improvements: performance, readability, maintainability.
+  5. Structure your review as:
+     - **Summary:** One sentence describing the code's purpose.
+     - **Bugs:** Numbered list of bugs found (or "None found").
+     - **Style:** Numbered list of style issues.
+     - **Improvements:** Numbered list of suggested improvements.
+     - **Overall:** A brief assessment (good/needs work/major issues).
+metadata:
+  sandcastles:
+    category: code
+    model_tier: any
+    required_tools:
+      - file_read
+    examples:
+      - input: Review this Python function that calculates fibonacci numbers
+        output: 'Summary: Recursive fibonacci implementation...'
+    display_name: Code Review

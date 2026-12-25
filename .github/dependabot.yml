@@ -1,0 +1,130 @@
+# Dependabot: weekly grouped update PRs, security PRs immediately.
+#
+# Grouping keeps the weekly noise to a few PRs (one per ecosystem/root for
+# non-major bumps) while security advisories still open their own PR the moment
+# they land. Majors are intentionally split out so a risky bump is never bundled
+# with routine minors and can be reviewed (or deferred) on its own.
+version: 2
+
+updates:
+  # ── npm: services/api ──────────────────────────────────────────────────────
+  - package-ecosystem: "npm"
+    directory: "/services/api"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 10
+    labels: ["dependencies", "api"]
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+    groups:
+      api-minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+      api-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      # Majors get their own PRs (never grouped); review individually.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # ── npm: services/dashboard ────────────────────────────────────────────────
+  - package-ecosystem: "npm"
+    directory: "/services/dashboard"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 10
+    labels: ["dependencies", "dashboard"]
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+    groups:
+      dashboard-minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+      dashboard-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # ── npm: cli ───────────────────────────────────────────────────────────────
+  - package-ecosystem: "npm"
+    directory: "/cli"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "cli"]
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      cli-minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # ── npm: tests/playwright ──────────────────────────────────────────────────
+  - package-ecosystem: "npm"
+    directory: "/tests/playwright"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "tests"]
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      playwright-minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # ── Docker base image in the api Dockerfile (FROM node:...) ────────────────
+  - package-ecosystem: "docker"
+    directory: "/services/api"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "docker"]
+    commit-message:
+      prefix: "chore(docker)"
+
+  # ── Docker images in the root compose files (postgres/redis/caddy/...) ──────
+  # The `docker` ecosystem scans docker-compose.yml image: tags too.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "docker"]
+    commit-message:
+      prefix: "chore(docker)"
+    groups:
+      compose-images:
+        patterns: ["*"]
+
+  # ── GitHub Actions ─────────────────────────────────────────────────────────
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "ci"]
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions:
+        patterns: ["*"]

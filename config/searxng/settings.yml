@@ -1,0 +1,113 @@
+# SandCastles v1.4.1 — SearXNG configuration.
+#
+# Self-hosted metasearch primary backend for the web_search tool.
+# Brave API is the strict-failure fallback (see lib/tools/web-search.ts).
+# Bound only to the internal Docker network — no host port exposure.
+# Reachable at http://sandcastles-searxng:8080/ from other containers.
+
+use_default_settings: true
+
+general:
+  instance_name: "SandCastles SearXNG"
+  contact_url: false
+  enable_metrics: false
+
+server:
+  # Bind on 0.0.0.0:8080 inside the container; the host port is NOT
+  # mapped in docker-compose.yml. Only the API container reaches it.
+  port: 8080
+  bind_address: "0.0.0.0"
+  # secret_key is hydrated from SEARXNG_SECRET in the env. Setting it
+  # here as a literal would leak in logs / image inspection.
+  secret_key: "!ENV SEARXNG_SECRET"
+  # SearXNG enforces an X-Forwarded-For check by default; the API
+  # container reaches us over the internal network with the docker0
+  # bridge IP, which trips the limiter. Disable to allow same-network
+  # service-to-service requests (we're already auth'd by network
+  # isolation).
+  limiter: false
+  image_proxy: false
+  # public_instance: false — we're internal-only.
+
+ui:
+  # Disable the search UI; we only consume the JSON API.
+  static_use_hash: true
+  default_theme: simple
+
+# JSON output is REQUIRED for the web_search tool integration. Plus
+# html and rss for completeness; the tool only ever uses json.
+search:
+  formats:
+    - html
+    - json
+    - rss
+  default_lang: "en"
+  safe_search: 1  # moderate; strict (2) is too aggressive on tech topics
+
+# Engine allowlist: high-quality general-web sources only.
+# Engines that require API keys, have aggressive rate limits, or
+# pollute results with low-signal content are disabled below.
+#
+# SearXNG ships with ~120 engines enabled by default; we restrict to
+# six general-purpose ones with no-key requirement. Adjust here if a
+# specific source becomes important; do NOT add anything that needs
+# a key without wiring secret management.
+engines:
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: wikipedia
+    disabled: false
+  - name: qwant
+    disabled: false
+  - name: mojeek
+    disabled: false
+  # Added 2026-10-27: from this server Google, DuckDuckGo, Brave, Qwant and Startpage come back
+  # blocked, rate limited or empty; Yandex answers technical queries well.
+  - name: yandex
+    disabled: false
+
+  # Categories we don't need — keep the surface small.
+  - name: google images
+    disabled: true
+  - name: google videos
+    disabled: true
+  - name: google news
+    disabled: true
+  - name: bing images
+    disabled: true
+  - name: bing videos
+    disabled: true
+  - name: bing news
+    disabled: true
+  - name: duckduckgo images
+    disabled: true
+  - name: duckduckgo videos
+    disabled: true
+  - name: youtube
+    disabled: true
+  - name: vimeo
+    disabled: true
+  - name: dailymotion
+    disabled: true
+  - name: soundcloud
+    disabled: true
+  - name: spotify
+    disabled: true
+  - name: deezer
+    disabled: true
+  - name: bandcamp
+    disabled: true
+  - name: genius
+    disabled: true
+  - name: tagesschau
+    disabled: true
+
+# Outgoing connections — modest pool; we're a low-volume single-user.
+outgoing:
+  request_timeout: 8.0
+  pool_connections: 10
+  pool_maxsize: 20

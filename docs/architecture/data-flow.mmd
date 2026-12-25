@@ -1,0 +1,161 @@
+flowchart LR
+    %% ───── Clients ─────
+    Browser[Browser]
+    CLI[CLI<br/>sandcastles]
+    TG[Telegram]
+    DC[Discord]
+
+    %% ───── Edge ─────
+    Caddy[Caddy :443<br/>TLS + SPA host]
+
+    %% ───── Dashboard ─────
+    subgraph Dashboard[services/dashboard - React SPA]
+        Pages[Pages<br/>Tasks · Agents · Chat · Workflows · Draw]
+        WSClient[lib/ws.ts<br/>WebSocket client]
+        APIClient[lib/api.ts<br/>apiFetch / JWT cookie]
+    end
+
+    %% ───── API process ─────
+    subgraph APIProc[sandcastles-api - Express + ws + BullMQ Worker]
+        Routes[38 route modules<br/>/v1/agents · /v1/tasks · /v1/chat ...]
+        AuthMW[authMiddleware<br/>JWT verify]
+        WSSrv[lib/websocket.ts<br/>broadcastEvent]
+        Orchestrator[lib/orchestrator.ts<br/>plan-card · clarification]
+        Executor[lib/executor.ts<br/>ready-set · failure handling]
+
+        subgraph AgentLoop[Agent loop - lib/agents]
+            Runner[agent-runner.ts]
+            Planner[agent-planner.ts]
+            Guard[agent-guard.ts<br/>iter / cost / duration caps]
+            CtxBuild[agent-context.ts<br/>capability-preflight]
+        end
+
+        subgraph Tools[lib/tools]
+            ToolReg[registry.ts]
+            WebSearch[web-search.ts]
+            FileOps[file-ops.ts]
+            CodeExec[code-execute.ts]
+            Recall[recall.ts]
+        end
+
+        Skills[lib/skills<br/>catalog · external · agentskills-v1]
+        Memory[lib/memory<br/>core · facts · summarizer · graph]
+        Logger[observability/logger.ts<br/>structured JSON]
+        Metrics[observability/metrics.ts]
+        Trace[observability/trace.ts]
+        FailureAn[observability/failure-analyzer.ts]
+        Reporter[observability/reporter.ts<br/>weekly reports · daily prune]
+        LLM[lib/llm.ts<br/>chatCompletion]
+        RouterMod[lib/router.ts<br/>model resolution]
+        Worker[lib/worker.ts<br/>subtaskProcessor<br/>BullMQ concurrency 3]
+        TGBot[lib/telegram.ts]
+        DCBot[lib/discord.ts]
+        Push[lib/push.ts<br/>VAPID]
+        Backup[lib/backup.ts<br/>daily pg_dump]
+        Recovery[lib/recovery.ts<br/>stuck-task sweep]
+        Sched[lib/schedules.ts<br/>BullMQ repeatables]
+        Approval[lib/approval.ts<br/>HITL gate]
+    end
+
+    %% ───── State ─────
+    subgraph State[Persistent state]
+        PG[(Postgres + pgvector<br/>45 tables<br/>tasks · agent_runs · agent_steps<br/>messages · facts · core_memory<br/>cost_log · log_entries · model_registry)]
+        Redis[(Redis<br/>BullMQ queues<br/>repeatable schedules<br/>AOF)]
+        Workspace[/workspace volume<br/>per-task scratch<br/>avatars/]
+        SkillsDir[skills/ host mount<br/>markdown bundles]
+    end
+
+    %% ───── Inference layer ─────
+    subgraph Inference[Inference adapters]
+        LiteLLM[sandcastles-litellm :4000<br/>config/litellm/config.yaml]
+        SearXNG[sandcastles-searxng :8080<br/>web_search primary]
+        Anthropic[Anthropic API]
+        OpenAI[OpenAI API]
+        OpenRouter[OpenRouter]
+        Brave[Brave Search<br/>fallback]
+    end
+
+    %% ───── Edge fan-in ─────
+    Browser -->|HTTPS| Caddy
+    CLI -->|HTTPS| Caddy
+    Caddy -->|/v1/*, /ws, /health| Routes
+    Caddy -->|static SPA from /srv| Pages
+    Pages --> APIClient --> Routes
+    Pages --> WSClient -->|/ws JWT first-msg| WSSrv
+
+    %% ───── Bot fan-in ─────
+    TG <-->|long-poll| TGBot
+    DC <-->|gateway| DCBot
+    TGBot --> Routes
+    DCBot --> Routes
+
+    %% ───── Request path ─────
+    Routes --> AuthMW
+    AuthMW --> Orchestrator
+    Orchestrator -->|enqueue subtasks| RedisEnq{{taskQueue}}
+    RedisEnq --> Redis
+    Orchestrator --> PG
+    Routes -->|launch agent| Runner
+
+    %% ───── Agent loop internals ─────
+    Runner --> Planner
+    Runner --> Guard
+    Guard -->|blockedReason routing| PG
+    Runner --> CtxBuild
+    CtxBuild --> Memory
+    CtxBuild --> Skills
+    Skills --> SkillsDir
+    Runner --> ToolReg
+    ToolReg --> WebSearch & FileOps & CodeExec & Recall
+    WebSearch --> SearXNG
+    WebSearch -.fallback.-> Brave
+    FileOps --> Workspace
+    Runner -->|step write| PG
+    Runner --> LLM
+
+    %% ───── Worker path ─────
+    Worker -->|dequeue| Redis
+    Worker --> Executor
+    Executor --> Runner
+    Worker --> PG
+    Worker --> Backup
+    Worker --> Reporter
+    Worker --> FailureAn
+
+    %% ───── Inference fan-out ─────
+    LLM --> RouterMod
+    RouterMod -->|model_registry lookup| PG
+    LLM -->|OpenAI-compatible HTTP| LiteLLM
+    LiteLLM --> Anthropic
+    LiteLLM --> OpenAI
+    LiteLLM --> OpenRouter
+
+    %% ───── Logs / observability ─────
+    Routes -.JSON log.-> Logger
+    Runner -.-> Logger
+    Worker -.-> Logger
+    LLM -.cost_usd.-> PG
+    Logger --> PG
+    Metrics --> PG
+    Trace --> PG
+    FailureAn --> PG
+
+    %% ───── Outbound events ─────
+    WSSrv -.broadcastEvent.-> WSClient
+    Worker -.events.-> WSSrv
+    Runner -.events.-> WSSrv
+    Approval -.notify.-> Push
+    Push -.web push.-> Browser
+
+    %% ───── Lifecycle hooks ─────
+    Recovery -->|startup sweep| PG
+    Sched -->|sync repeatables| Redis
+    Sched --> PG
+
+    %% ───── Styling ─────
+    classDef store fill:#1f2937,stroke:#fbbf24,color:#fbbf24
+    classDef infer fill:#1e3a8a,stroke:#93c5fd,color:#dbeafe
+    classDef edge fill:#064e3b,stroke:#6ee7b7,color:#d1fae5
+    class PG,Redis,Workspace,SkillsDir store
+    class LiteLLM,SearXNG,Anthropic,OpenAI,OpenRouter,Brave infer
+    class Caddy edge

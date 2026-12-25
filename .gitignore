@@ -1,0 +1,39 @@
+node_modules/
+dist/
+.env
+# Local env overlays (.env.local, .env.production, ...) stay out of git.
+# .env.example is the ONLY committed env file (placeholders, no real values).
+.env.*
+!.env.example
+!services/dashboard/.env.production
+config/caddy/certs/*
+!config/caddy/certs/.gitignore
+*.crt
+*.log
+.DS_Store
+workspace/
+config/google/
+secrets/
+*.pem
+*.key
+
+# Secret-scanner reports (never commit raw findings; they contain values)
+.gitleaks-*.json
+gitleaks-report.json
+.trufflehog-*.json
+
+# Playwright local run artifacts (screenshots, auth state, html report)
+tests/playwright/playwright-report/
+tests/playwright/playwright/.auth/
+tests/playwright/test-results/
+
+# Editor / agent-tool ephemera (incremental-edit backups, IDE markers)
+*.bak.part*
+.codex
+.aider*
+
+# Coverage artifacts (c8 / nyc / vitest)
+coverage/
+.nyc_output/
+.c8-*.txt
+.cov-*.txt

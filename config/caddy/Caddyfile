@@ -1,0 +1,93 @@
+{
+	# Clients that connect by IP send no server name; give them the localhost cert.
+	default_sni localhost
+}
+
+# Security headers — safe on every response (API + dashboard). The dashboard
+# gets a strict CSP separately inside the file_server handle below; the API
+# JSON routes and the Tier C widget route (which sets its OWN CSP in code) must
+# NOT receive that CSP, so it is scoped to the static handle, not global here.
+(security_headers) {
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(self), microphone=(self), camera=(), payment=()"
+		# SAMEORIGIN (not DENY) so the dashboard can still frame its own
+		# same-origin widget/artifact iframes while blocking external framing.
+		X-Frame-Options "SAMEORIGIN"
+		-Server
+	}
+}
+
+# Routing snippet — shared by every site block so the IP-fallback and
+# MagicDNS site stay in sync.
+(routing) {
+	handle /api/jobs/* {
+		reverse_proxy sandcastles-api:3000
+	}
+
+	handle /api/voice/* {
+		reverse_proxy sandcastles-api:3000
+	}
+
+	handle /v1/* {
+		reverse_proxy sandcastles-api:3000
+	}
+
+	handle /avatars/* {
+		reverse_proxy sandcastles-api:3000
+	}
+
+	handle /ws {
+		reverse_proxy sandcastles-api:3000
+	}
+
+	@health path /health /health/*
+	handle @health {
+		reverse_proxy sandcastles-api:3000
+	}
+
+	handle {
+		# Strict CSP for the dashboard document/assets only. The built SPA has
+		# no inline <script> (single external module), so script-src 'self'
+		# holds; style 'unsafe-inline' is needed for React/Tailwind inline
+		# styles. Scoped here so /v1/* and the widget route are unaffected.
+		# blob: is required by the voice stack — the mic AudioWorklet module
+		# loads from a blob URL (checked against script-src / worker-src) and
+		# TTS replies + meeting-recorder previews play blob audio (media-src).
+		# blob: here is not injectable: with no unsafe-inline, only already-
+		# running same-origin script can mint blob URLs.
+		# img-src https: is required by Sandy's visual artifacts — the smart
+		# loop embeds image_search results (external https photos) in HTML
+		# rendered in a sandboxed srcdoc iframe, which INHERITS this CSP.
+		header Content-Security-Policy "default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+
+		# Cache policy: hashed build assets are immutable (filename changes per
+		# build), so cache them hard. The shell (index.html, the SPA entry) and the
+		# service worker must always revalidate, so a deploy is picked up on the
+		# next load instead of being shadowed by a stale browser/HTTP cache.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@nocache path / /index.html /sw.js
+		header @nocache Cache-Control "no-cache"
+
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Answers on any hostname or IP with a certificate from Caddy's own local CA.
+# Browsers show a warning until you trust that CA. For a real certificate,
+# replace `:443` with your hostname and remove the `tls` block.
+:443 {
+	tls internal {
+		on_demand
+	}
+	import security_headers
+	import routing
+}
+
+:80 {
+	redir https://{host}{uri} permanent
+}

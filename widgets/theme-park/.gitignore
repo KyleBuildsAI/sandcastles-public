@@ -1,0 +1,6 @@
+dev.html
+.payload.json
+playtest/shots/
+playtest/node_modules/
+playtest/package.json
+playtest/package-lock.json

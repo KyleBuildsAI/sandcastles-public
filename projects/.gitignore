@@ -1,0 +1,4 @@
+# Project folders are created at runtime by the API.
+# Don't track their contents — they're user data.
+*
+!.gitignore

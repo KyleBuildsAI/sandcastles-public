@@ -1,0 +1,83 @@
+name: explain-algorithm-python
+description: Provides a comprehensive explanation of a computer science algorithm along with a complete Python implementation.
+instructions: |
+  When asked to explain an algorithm and provide a Python implementation:
+
+  1. Start with a clear, concise definition of the algorithm
+  2. Explain how the algorithm works with numbered steps
+  3. Include time and space complexity analysis with Big O notation
+  4. Provide a complete, well-documented Python implementation that includes:
+     - Clear function names and parameters
+     - Comprehensive docstrings with Args and Returns sections
+     - Inline comments explaining key logic
+     - Proper variable naming
+     - Error handling where appropriate
+  5. If relevant, provide multiple implementation approaches (iterative vs recursive)
+  6. Include helper functions when needed
+  7. Ensure code is production-ready and follows Python best practices
+  8. Format code blocks with proper syntax highlighting
+  9. Structure the response with clear headings using ## markdown
+  10. Maintain a professional, educational tone throughout
+metadata:
+  sandcastles:
+    category: code
+    model_tier: any
+    required_tools: []
+    examples:
+      - input: Explain bubble sort and provide a Python implementation
+        output: >
+          Bubble sort is a simple comparison-based sorting algorithm that repeatedly steps through the list, compares
+          adjacent elements, and swaps them if they're in the wrong order.
+
+
+          ## How Bubble Sort Works
+
+
+          1. Compare adjacent elements in the array
+
+          2. If they are in the wrong order, swap them
+
+          3. Continue through the entire array
+
+          4. Repeat until no swaps are needed
+
+
+          ## Time Complexity
+
+          - **Best case**: O(n) - when array is already sorted
+
+          - **Average/Worst case**: O(n²)
+
+          - **Space complexity**: O(1)
+
+
+          ## Python Implementation
+
+
+          ```python
+
+          def bubble_sort(arr):
+              """
+              Sort an array using bubble sort algorithm.
+              
+              Args:
+                  arr: List of comparable elements
+              
+              Returns:
+                  None (sorts in-place)
+              """
+              n = len(arr)
+              
+              for i in range(n):
+                  swapped = False
+                  
+                  # Last i elements are already sorted
+                  for j in range(0, n - i - 1):
+                      if arr[j] > arr[j + 1]:
+                          arr[j], arr[j + 1] = arr[j + 1], arr[j]
+                          swapped = True
+                  
+                  # If no swapping occurred, array is sorted
+                  if not swapped:
+                      break
+    display_name: Explain Algorithm with Python Implementation
