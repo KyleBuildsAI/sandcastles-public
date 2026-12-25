@@ -1,4 +1,4 @@
-FROM node:22.22.2-alpine AS builder
+FROM node:26.15.1-alpine AS builder
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
@@ -6,7 +6,7 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
-FROM node:22.22.2-alpine
+FROM node:26.15.1-alpine
 WORKDIR /app
 # git powers the Code category's version-control work inside session workspaces.
 RUN apk add --no-cache curl git
