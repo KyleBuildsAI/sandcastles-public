@@ -1,0 +1,182 @@
+# SandCastles non-secret configuration
+# ---------------------------------------------------------------------------
+# Secrets (API keys, tokens, passwords, DB credentials, VAPID private key,
+# JWT_SECRET, etc.) NEVER live here. They stay in env / Vault. See
+# docs/operations/configuration.md.
+#
+# At startup the loader flattens this file with a deterministic
+# dotted-to-env mapping (`recall.gemini_enabled` → `RECALL_GEMINI_ENABLED`)
+# and sets each env var ONLY IF it isn't already set. Env vars always win
+# on conflict — operator workflows that inject env (docker-compose, CI,
+# ad-hoc) keep working unchanged.
+
+# ── Memory bounds (Prompt 2) ───────────────────────────────────────────────
+memory:
+  core_char_limit: 2200
+  core_memory_max_items: 20
+  capacity_warning_threshold: 0.8
+  conversation_summary_threshold: 30
+
+# ── Skills schema + progressive disclosure (Prompts 3/4) + external (6) ───
+skills:
+  dir: "/app/skills"
+  catalog_token_ceiling: 3500
+  body_token_warning: 5000
+  resource_token_ceiling: 25000
+  external_directories: []
+  refresh_interval_seconds: 600
+  category_priority:
+    - system
+    - code
+    - data
+    - research
+    - comms
+    - web
+    - files
+    - finance
+    - devops
+    - social
+    - personal
+    - communication
+    - design
+    - orchestration
+    - productivity
+    - writing
+
+# ── Recall (Prompt 7) ──────────────────────────────────────────────────────
+recall:
+  primary_timeout_ms: 10000
+  fallback_timeout_ms: 15000
+  max_input_tokens: 8000
+  max_output_tokens: 320
+  gemini_enabled: true
+
+# ── Routing / models (Prompts 4b/7 routing) ────────────────────────────────
+default_model: "claude-sonnet"
+embedding_model: "text-embedding-3-small"
+local_embedding_model: "local-nomic-embed"
+
+# ── Local-first routing (Prompt 3) ─────────────────────────────────────────
+# Master switch and shared knobs for opportunistic local routing. The chat
+# rules themselves live in the routing_rules table (Migration 043) so the
+# operator can edit them live via /v1/routing-rules. Privacy-required
+# requests bypass this entire system unconditionally (Hard Rule 7).
+local_first:
+  # Master switch. When false, no rule evaluation honors prefer_local
+  # regardless of what's in routing_rules. Default ON.
+  enabled: true
+  # Embedding policy. "prefer_local" → route embeddings to
+  # local-nomic-embed when the workstation is up; fall back to the cloud
+  # EMBEDDING_MODEL when down. "cloud_only" → always cloud (legacy).
+  # privacy=required embeddings ignore this and stay local-only.
+  embedding_policy: "prefer_local"
+  # Slow-call escape. If a local model doesn't return within this budget,
+  # the in-flight LiteLLM fetch is aborted and the call falls through to
+  # the rule's configured cloud fallback. 30s is friendly to JIT loads of
+  # the larger models (qwen3-coder-30b, llama-3.3-70b).
+  fallback_threshold_ms: 30000
+
+# ── LiteLLM gateway (URL is non-secret; the master key lives in env) ──────
+litellm:
+  url: "http://sandcastles-litellm:4000"
+
+# ── Workstation manager (Prompts 4b/4c) ────────────────────────────────────
+workstation_config_path: "/app/config/workstation.json"
+
+# ── Worker / orchestrator / sandbox limits ────────────────────────────────
+orchestrator_timeout_ms: 600000
+subtask_timeout_ms: 600000
+
+sandbox:
+  memory_mb: 512
+  timeout_s: 30
+  network: "none"
+
+# ── Workspace + projects mounts (paths inside the container) ──────────────
+workspace_dir: "/workspace"
+projects_dir: "/app/projects"
+
+# ── Cost telemetry alerts (USD) ────────────────────────────────────────────
+cost_alert:
+  daily: 5.0
+  monthly: 100.0
+
+# ── Observability ──────────────────────────────────────────────────────────
+log_retention_days: 30
+
+# ── Weekly report scheduling (Sunday 17:00 UTC by default) ────────────────
+weekly_report:
+  day: 0
+  hour: 17
+
+# ── Fact extraction toggle ────────────────────────────────────────────────
+fact_extraction_enabled: true
+
+# ── Gmail tool endpoints (the credentials live in env/Vault) ──────────────
+gmail:
+  imap_host: "imap.gmail.com"
+  imap_port: 993
+  smtp_host: "smtp.gmail.com"
+  smtp_port: 587
+
+# ── Agent reliability (v1.4.0 Phase A) ────────────────────────────────────
+# Per-phase soft timeouts for autonomous agent runs. When an agent step
+# exceeds its phase budget, the run flips to lifecycle_phase=blocked
+# with a "stalled in phase X for Y seconds" report — distinct from
+# "failed" because the user can resume.
+#
+# Tool timeouts have a per-tool override map. Slow sources (web_fetch
+# against rate-limited endpoints, code_execute on long compiles) can
+# extend their budget without inflating the global default.
+agent_timeouts:
+  think_ms: 90000        # default 90s
+  tool_ms: 30000         # default 30s
+  replan_ms: 120000      # default 120s
+  per_tool_ms:
+    web_fetch: 60000     # slow sources
+    code_execute: 120000 # compile / install steps
+
+# v1.4.0 Phase E — loop detection thresholds + root-cause caps.
+# Four detectors route to lifecycle_phase=blocked with a reason that
+# distinguishes loop type. Tunable per-deploy. See
+# the agent reliability notes.
+agent_loops:
+  # Pairwise cosine threshold across the last 3 think blocks. Above
+  # this, semantic_loop fires.
+  semantic_threshold: 0.85
+  # Consecutive JSON parse failures on think output before parse_loop
+  # fires. Mode 2 from the audit (Hawaii run) hit at 3.
+  parse_failure_threshold: 3
+  # Root-cause mitigation for parse_loop: cap the think block's
+  # max_tokens so the model can't write an envelope that overflows
+  # JSON parsing. agent-planner currently uses 4096; this overrides
+  # it for the think phase only.
+  think_max_tokens: 1500
+
+# v1.4.2 — per-run wall-clock cap (alongside step + cost caps). Set on
+# every new agent_run at creation time; user can override at launch
+# within the [300, 14400] range. Continue-extension via the existing
+# /input endpoint adds to agent_runs.context.extend_duration_seconds.
+# Supersedes the older agents.timeout_minutes wall-clock check (the
+# column is left in the schema but no longer enforced).
+agent_caps:
+  default_max_duration_seconds: 3600   # 1 hour — generous default for research-shape runs
+  min_duration_seconds: 300            # 5 minutes — server-side lower bound
+  max_duration_seconds: 14400          # 4 hours — server-side upper bound
+
+# v1.4.1 — web_search tool. SearXNG primary (internal docker network),
+# Brave API fallback (external, free tier ~1000 req/mo). Strict-failure
+# fallback: only on SearXNG failure (network error, 5xx, timeout) —
+# NEVER on empty results. Empty is a real signal sometimes.
+web_search:
+  searxng_timeout_ms: 5000   # 5s for the local metasearch
+  brave_timeout_ms: 8000     # 8s for the Brave API roundtrip
+  default_max_results: 10    # keep token cost reasonable in the agent's prompt
+
+# ── HTTP listener ──────────────────────────────────────────────────────────
+port: 3000
+
+# ── Auth ──────────────────────────────────────────────────────────────────
+# JWT_SECRET stays in env. JWT_EXPIRY is a duration string; non-secret.
+jwt:
+  expiry: "24h"

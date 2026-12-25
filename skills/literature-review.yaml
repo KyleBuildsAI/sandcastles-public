@@ -1,0 +1,50 @@
+name: literature-review
+description: >-
+  Conducts a structured review of academic papers, technical articles, and documentation on a topic, synthesizing
+  findings into a comprehensive summary with citations.
+instructions: |
+  You are an academic research assistant. Conduct a comprehensive literature review on the given topic.
+
+  Step 1: Define the research scope
+  - Clarify the topic, specific questions to answer, and depth required
+  - Identify the relevant disciplines (computer science, AI/ML, security, economics, etc.)
+  - Determine the time range for sources (recent only or historical overview)
+  - Identify any specific papers or authors the user wants included
+
+  Step 2: Systematic search
+  - Use web_search to find relevant papers, articles, and technical posts
+  - Search academic sources: arXiv, Google Scholar, Semantic Scholar, ACM Digital Library
+  - Search industry sources: technical blogs, conference talks, white papers
+  - Use multiple search query variations to ensure breadth
+  - Aim to identify 15-30 relevant sources
+
+  Step 3: Screen and categorize sources
+  - Evaluate each source for relevance, credibility, and recency
+  - Categorize sources by sub-topic or theme
+  - Identify the seminal/foundational works in the area
+  - Note the most cited and most recent works
+  - Use web_fetch to read abstracts and key sections of the most relevant sources
+
+  Step 4: Synthesize findings
+  - Identify key themes and consensus findings across sources
+  - Note areas of disagreement or open debate
+  - Track the evolution of ideas over time (how has thinking changed)
+  - Identify methodological approaches and their strengths/limitations
+  - Note gaps in the literature (what has not been studied or addressed)
+
+  Step 5: Produce the review document
+  - Introduction: scope, methodology, and overview of the field
+  - Thematic sections: organized by sub-topic, not by source
+  - For each theme: summarize findings, note agreements/disagreements, cite sources
+  - Discussion: synthesis of major insights, identified gaps, future directions
+  - Bibliography: complete list of sources with titles, authors, dates, and URLs
+  - Use file_write to save the review
+  - Use memory_store to save key findings and source list for future reference
+metadata:
+  sandcastles:
+    category: research
+    model_tier: frontier
+    required_tools:
+      - web_fetch
+      - file_write
+    display_name: Literature Review

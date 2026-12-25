@@ -1,0 +1,5 @@
+Derived from https://raw.githubusercontent.com/moby/profiles/main/seccomp/default.json
+Source SHA-256: 6416b47770785a41ac59073cdc77d9fe98517df2799dc83ef207e622de3053f6
+Moby profiles use the Apache License 2.0.
+This profile permits nested user/mount namespaces for the official Codex sandbox.
+All other upstream syscall filters remain in place. Used only for Codex job containers.

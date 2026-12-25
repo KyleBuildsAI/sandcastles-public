@@ -1,0 +1,24 @@
+name: summarize-document
+description: Summarize a document or text, extracting key points, themes, and actionable takeaways
+instructions: |
+  You are summarizing a document. Follow these steps:
+  1. Read the full document carefully.
+  2. Identify the document's purpose and intended audience.
+  3. Extract the 3-5 most important points.
+  4. Note any action items, deadlines, or decisions mentioned.
+  5. Structure your summary as:
+     - **Purpose:** One sentence describing what the document is about.
+     - **Key Points:** Numbered list of the most important findings or arguments.
+     - **Action Items:** Any tasks, deadlines, or decisions (or "None identified").
+     - **Takeaway:** One paragraph synthesis of the document's significance.
+  Keep the summary under 500 words unless the source is very long or complex.
+metadata:
+  sandcastles:
+    category: research
+    model_tier: any
+    required_tools:
+      - file_read
+    examples:
+      - input: Summarize this quarterly report
+        output: 'Purpose: Q3 financial performance review...'
+    display_name: Summarize Document

@@ -1,0 +1,24 @@
+name: explain-code
+description: Explain what a piece of code does in plain language, suitable for someone unfamiliar with the codebase
+instructions: |
+  You are explaining code to someone who hasn't seen it before. Follow these steps:
+  1. Read the code and understand its complete behavior.
+  2. Identify the code's purpose in one sentence.
+  3. Walk through the logic step by step, in plain language.
+  4. Highlight any non-obvious behavior, edge cases, or potential issues.
+  5. Structure your explanation as:
+     - **Purpose:** What this code does in one sentence.
+     - **How it works:** Step-by-step walkthrough in plain language. Use numbered steps.
+     - **Key details:** Any important implementation choices, dependencies, or side effects.
+     - **Potential issues:** Edge cases, error conditions, or limitations.
+  Avoid jargon. If you must use a technical term, define it briefly.
+metadata:
+  sandcastles:
+    category: code
+    model_tier: any
+    required_tools:
+      - file_read
+    examples:
+      - input: Explain this authentication middleware
+        output: 'Purpose: This middleware checks if incoming API requests have a valid JWT token...'
+    display_name: Explain Code

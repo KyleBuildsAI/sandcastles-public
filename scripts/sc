@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# sc — SandCastles CLI shell wrapper.
+#
+# Pragmatic Phase-5 stub: a real `sc` binary (compiled TS, signed,
+# packaged) is multi-day net-new infra. This shell wrapper covers the
+# 80% case: list / approve / reject candidates, fire the synthesizer
+# with a task, all via the existing API. Auth via SC_API_TOKEN env or
+# ~/.sc-token; defaults to localhost:3000.
+#
+# Subcommands:
+#   sc create workflow "<task>"      Draft a workflow_candidate from a task
+#   sc create project  "<name>" --goal "<g1>" --goal "<g2>"
+#                                    Spawn the synthesizer agent for project
+#                                    scaffolding (returns the agent run id;
+#                                    candidates land asynchronously)
+#   sc list workflows                List pending workflow candidates
+#   sc list projects                 List pending project candidates
+#   sc approve workflow <id>         Approve a workflow candidate
+#   sc approve project <id>          Approve a project candidate (cascades)
+#   sc reject  workflow <id> [reason]
+#   sc reject  project  <id> [reason]
+#   sc reflect <id> [--kind workflow|project]
+#                                    Ask the synthesizer to critique a candidate
+set -euo pipefail
+
+API_BASE="${SC_API_BASE:-http://localhost:3000}"
+TOKEN_FILE="${HOME}/.sc-token"
+
+# Help shouldn't require a token. Defer token resolution until we
+# actually need to make a call.
+TOKEN=""
+require_token() {
+  if [ -n "${SC_API_TOKEN:-}" ]; then
+    TOKEN="${SC_API_TOKEN}"
+  elif [ -r "${TOKEN_FILE}" ]; then
+    TOKEN="$(cat "${TOKEN_FILE}")"
+  else
+    echo "sc: no API token found." >&2
+    echo "    set SC_API_TOKEN=<jwt>  OR  put a JWT in ~/.sc-token" >&2
+    echo "    (mint one inside the api container with auth.signToken())" >&2
+    exit 1
+  fi
+}
+
+# Pretty-print JSON if jq is available, else fall back to raw output.
+have_jq() { command -v jq >/dev/null 2>&1; }
+prettify() { if have_jq; then jq .; else cat; fi; }
+
+call() {
+  require_token
+  local method="$1"; local path="$2"; shift 2
+  local body=""
+  if [ "${1:-}" = "--body" ]; then body="$2"; shift 2; fi
+  if [ -n "$body" ]; then
+    curl -sS -X "$method" "${API_BASE}${path}" \
+      -H "Authorization: Bearer ${TOKEN}" \
+      -H "Content-Type: application/json" \
+      -d "$body"
+  else
+    curl -sS -X "$method" "${API_BASE}${path}" \
+      -H "Authorization: Bearer ${TOKEN}"
+  fi
+}
+
+usage() {
+  sed -n '2,30p' "$0"
+  exit "${1:-0}"
+}
+
+cmd="${1:-}"; shift || true
+case "${cmd}" in
+  create)
+    sub="${1:-}"; shift || true
+    case "${sub}" in
+      workflow)
+        task="${1:-}"
+        if [ -z "$task" ]; then echo "sc create workflow <task>" >&2; exit 2; fi
+        body=$(printf '{"description":%s}' "$(printf '%s' "$task" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')")
+        gen=$(call POST /v1/workflows/generate --body "$body")
+        nodes=$(printf '%s' "$gen" | (have_jq && jq '.nodes' || echo "[]"))
+        edges=$(printf '%s' "$gen" | (have_jq && jq '.edges' || echo "[]"))
+        slug="cli-$(date +%s)-$(printf '%s' "$task" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-//;s/-$//' | cut -c1-40)"
+        name=$(printf '%s' "$task" | cut -c1-60)
+        draft_body=$(printf '{"description":%s,"summary":%s,"proposed_name":%s,"proposed_slug":%s,"nodes":%s,"edges":%s}' \
+          "$(printf '%s' "$task" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
+          "$(printf '%s' "Drafted via sc CLI: $name" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
+          "$(printf '%s' "$name" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
+          "$(printf '%s' "$slug" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
+          "$nodes" "$edges")
+        # Use the synthesizer tool dispatch via a tiny inline node call —
+        # but that needs container access. Instead post directly to the
+        # candidate-save flow by calling the agent runner as a worker.
+        # Simpler: ship a /v1/synthesizer/draft-workflow endpoint as a
+        # follow-up. For now, the CLI prints what would have been saved
+        # and asks the user to wire a server-side draft endpoint.
+        # Workaround: we DO have /v1/workflows/generate — and the
+        # synthesizer tool is callable via the agent runner. The
+        # cleanest CLI path is /v1/agents/synthesizer/runs.
+        agent_body=$(printf '{"goal":%s}' \
+          "$(printf '%s' "$task" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')")
+        agent=$(call POST /v1/agents/synthesizer/runs --body "$agent_body")
+        echo "$agent" | prettify
+        ;;
+      project)
+        name="${1:-}"; shift || true
+        goals=()
+        while [ "${1:-}" = "--goal" ]; do
+          goals+=("$2"); shift 2
+        done
+        if [ -z "$name" ]; then echo 'sc create project <name> [--goal "<g>"]...' >&2; exit 2; fi
+        # Project synthesis runs through the synthesizer agent.
+        goals_str=$(printf '%s\n' "${goals[@]}" | sed 's/^/- /')
+        prompt=$(printf 'Project name: %s\nGoals:\n%s' "$name" "$goals_str")
+        agent_body=$(printf '{"goal":%s}' \
+          "$(printf '%s' "$prompt" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')")
+        call POST /v1/agents/synthesizer/runs --body "$agent_body" | prettify
+        ;;
+      *) echo "sc create <workflow|project> ..." >&2; exit 2 ;;
+    esac
+    ;;
+  list)
+    sub="${1:-workflows}"
+    case "${sub}" in
+      workflows) call GET /v1/synthesizer/candidates | prettify ;;
+      projects)  call GET /v1/synthesizer/project-candidates | prettify ;;
+      *) echo "sc list <workflows|projects>" >&2; exit 2 ;;
+    esac
+    ;;
+  approve)
+    sub="${1:-}"; id="${2:-}"
+    if [ -z "$sub" ] || [ -z "$id" ]; then echo "sc approve <workflow|project> <id>" >&2; exit 2; fi
+    case "${sub}" in
+      workflow) call POST "/v1/synthesizer/candidates/${id}/approve" | prettify ;;
+      project)  call POST "/v1/synthesizer/project-candidates/${id}/approve" | prettify ;;
+      *) echo "sc approve <workflow|project> <id>" >&2; exit 2 ;;
+    esac
+    ;;
+  reject)
+    sub="${1:-}"; id="${2:-}"; shift 2 || true
+    reason="${*:-}"
+    if [ -z "$sub" ] || [ -z "$id" ]; then echo "sc reject <workflow|project> <id> [reason]" >&2; exit 2; fi
+    body=$(printf '{"reason":%s}' \
+      "$(printf '%s' "$reason" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')")
+    case "${sub}" in
+      workflow) call POST "/v1/synthesizer/candidates/${id}/reject" --body "$body" | prettify ;;
+      project)  call POST "/v1/synthesizer/project-candidates/${id}/reject" --body "$body" | prettify ;;
+      *) echo "sc reject <workflow|project> <id> [reason]" >&2; exit 2 ;;
+    esac
+    ;;
+  reflect)
+    id="${1:-}"
+    kind="workflow"
+    shift || true
+    while [ "${1:-}" = "--kind" ]; do kind="$2"; shift 2; done
+    if [ -z "$id" ]; then echo "sc reflect <id> [--kind workflow|project]" >&2; exit 2; fi
+    body=$(printf '{"kind":"%s"}' "$kind")
+    call POST "/v1/synthesizer/candidates/${id}/reflect" --body "$body" | prettify
+    ;;
+  ""|help|-h|--help) usage 0 ;;
+  *) echo "sc: unknown subcommand '$cmd'" >&2; usage 2 ;;
+esac

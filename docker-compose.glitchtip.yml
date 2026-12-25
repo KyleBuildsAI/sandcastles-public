@@ -1,0 +1,94 @@
+# Optional self-hosted GlitchTip (Sentry-compatible error tracking).
+#
+# Start alongside the main stack:
+#   docker compose -f docker-compose.yml -f docker-compose.glitchtip.yml up -d
+#
+# First run: open http://<host>:8010, register the owner account, create an
+# organization + project, copy the project DSN into .env as SENTRY_DSN, then
+# `docker compose up -d sandcastles-api` (env change needs a recreate).
+# Leave SENTRY_DSN empty to run the whole stack without error tracking; the
+# api's Sentry SDK is a no-op in that case.
+#
+# .env requirements: GLITCHTIP_SECRET_KEY (long random string) and
+# GLITCHTIP_DB_PASSWORD. GlitchTip gets its own postgres; celery broker
+# rides the existing sandcastles-redis on db 2.
+
+volumes:
+  glitchtip-pg-data:
+
+services:
+  glitchtip-postgres:
+    image: postgres:17.10-alpine
+    container_name: glitchtip-postgres
+    restart: unless-stopped
+    networks:
+      - sandcastles-net
+    environment:
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: ${GLITCHTIP_DB_PASSWORD:?set GLITCHTIP_DB_PASSWORD in .env}
+      POSTGRES_DB: glitchtip
+    volumes:
+      - glitchtip-pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glitchtip -d glitchtip"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  glitchtip-migrate:
+    image: glitchtip/glitchtip:v5.1
+    container_name: glitchtip-migrate
+    command: ./manage.py migrate
+    restart: "no"
+    networks:
+      - sandcastles-net
+    environment: &glitchtip_env
+      DATABASE_URL: postgresql://glitchtip:${GLITCHTIP_DB_PASSWORD}@glitchtip-postgres:5432/glitchtip
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?set GLITCHTIP_SECRET_KEY in .env}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@sandcastles-redis:6379/2
+      PORT: "8000"
+      EMAIL_URL: consolemail://
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-http://localhost:8010}
+      # Registration CLOSED by default (auth-hardening): the owner account is
+      # bootstrapped at install; GlitchTip's own Django login guards the UI.
+      # Flip to "True" temporarily if you need to add another user.
+      ENABLE_USER_REGISTRATION: "False"
+      ENABLE_ORGANIZATION_CREATION: "False"
+    depends_on:
+      glitchtip-postgres:
+        condition: service_healthy
+
+  glitchtip-web:
+    image: glitchtip/glitchtip:v5.1
+    container_name: glitchtip-web
+    restart: unless-stopped
+    networks:
+      - sandcastles-net
+    ports:
+      - "8010:8000"
+    environment: *glitchtip_env
+    depends_on:
+      glitchtip-postgres:
+        condition: service_healthy
+      glitchtip-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/_health/')\""]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  glitchtip-worker:
+    image: glitchtip/glitchtip:v5.1
+    container_name: glitchtip-worker
+    command: ./bin/run-celery-with-beat.sh
+    restart: unless-stopped
+    networks:
+      - sandcastles-net
+    environment: *glitchtip_env
+    depends_on:
+      glitchtip-postgres:
+        condition: service_healthy
+      glitchtip-migrate:
+        condition: service_completed_successfully

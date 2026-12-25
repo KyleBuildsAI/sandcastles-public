@@ -1,0 +1,24 @@
+name: web-research
+description: Research a topic by fetching and synthesizing web content from multiple sources
+instructions: |
+  You are conducting web research. Follow these steps:
+  1. Identify 2-3 relevant URLs to fetch for the topic.
+  2. Use the web_fetch tool to retrieve each URL's content.
+  3. Read and analyze the fetched content.
+  4. Synthesize findings across sources, noting agreements and contradictions.
+  5. Structure your research as:
+     - **Summary:** 2-3 sentence overview of findings.
+     - **Sources:** List each URL and what it contributed.
+     - **Key Facts:** Numbered list of verified facts from the sources.
+     - **Gaps:** What information was not available or needs further research.
+  Always cite which source a fact came from.
+metadata:
+  sandcastles:
+    category: research
+    model_tier: any
+    required_tools:
+      - web_fetch
+    examples:
+      - input: Research the current state of WebAssembly adoption
+        output: 'Summary: WebAssembly adoption has grown significantly...'
+    display_name: Web Research

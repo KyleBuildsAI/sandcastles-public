@@ -1,0 +1,408 @@
+@import "tailwindcss";
+
+/* iOS safe-area utilities. viewport-fit=cover + black-translucent status bar
+ * mean content slides UNDER the Dynamic Island / notch unless we pad by the
+ * safe-area insets. These back the pt-safe / pb-safe classes used by the
+ * mobile shell so the top of the app is never clipped on an iPhone. */
+/* The mobile full-page nav overlay must be fully OPAQUE - the animated-bg
+ * (data-sc-bg="full") and liquid-glass rules force .sc-chrome transparent /
+ * frosted, which would let the page bleed through the menu. This higher-
+ * specificity rule wins and keeps the overlay solid on phones. */
+@media (max-width: 767px) {
+  html aside.sc-mobile-nav.sc-chrome {
+    background-color: var(--color-sc-bg-raised) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+.pt-safe { padding-top: env(safe-area-inset-top); }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+.pl-safe { padding-left: env(safe-area-inset-left); }
+.pr-safe { padding-right: env(safe-area-inset-right); }
+
+/* OpenDyslexic - self-hosted (public/fonts), for the dyslexia-friendly font
+ * option in Appearance. Served from 'self', so it satisfies the strict
+ * font-src 'self' CSP and needs no network. */
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/OpenDyslexic-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/OpenDyslexic-Bold.woff2') format('woff2');
+}
+
+/* Safe-area utilities for iOS PWA installs. The viewport-fit=cover meta
+ * tag in index.html is what makes env(safe-area-inset-*) return real
+ * pixel values; these utilities expose them to Tailwind class-based
+ * styling so any modal/drawer/nav can opt in. */
+@utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+@utility pt-safe { padding-top:    env(safe-area-inset-top); }
+@utility pl-safe { padding-left:   env(safe-area-inset-left); }
+@utility pr-safe { padding-right:  env(safe-area-inset-right); }
+
+@theme {
+  /* Surfaces - zinc scale, matching dashboard Layout/Home/etc. */
+  --color-sc-bg:            #0a0a0a;
+  --color-sc-surface:       #18181b;
+  --color-sc-elevated:      #27272a;
+  --color-sc-bubble-user:   #27272a;
+  --color-sc-border:        #27272a;
+  --color-sc-border-strong: #3f3f46;
+
+  /* Text - zinc scale */
+  --color-sc-text:   #fafafa;
+  --color-sc-muted:  #a1a1aa;
+  --color-sc-dim:    #71717a;
+
+  /* Code blocks */
+  --color-sc-code-bg: #09090b;
+
+  /* Brand - SandCastles palette (kept) */
+  --color-sc-sand:        #D4A574;
+  --color-sc-glyph-gold:  #E6B800;
+  --color-sc-verb-cyan:   #4DD0E1;
+  --color-sc-completion:  #7FE3A5;
+  --color-sc-meta:        #52525b;
+  --color-sc-error:       #F87171;
+
+  /* Interactive accent. The user-facing Appearance picker writes
+     --color-sc-accent; defaults equal the colors they replace, so the
+     default look is unchanged. */
+  --color-sc-accent:        #2563EB; /* was blue-600 */
+  --color-sc-accent-strong: #1D4ED8; /* was blue-700 (pressed / darken-hover) */
+  --color-sc-accent-hover:  #3B82F6; /* was blue-500 (lighten-hover / focus) */
+  /* Ink for text ON an accent fill. applyAccent() recomputes it from the
+     accent's luminance (dark ink on light accents like Volt, white on dark
+     ones) so text-sc-on-accent surfaces stay readable for any picked accent. */
+  --color-sc-on-accent:     #ffffff;
+
+  /* Surface + text tokens that replace previously hardcoded values. */
+  --color-sc-bg-raised:      #0f0f0f; /* side rail / widget frame */
+  --color-sc-hover:          #1f1f23; /* hover overlay */
+  --color-sc-row:            #1a1a1f; /* alert / list rows */
+  --color-sc-text-secondary: #d4d4d8; /* was zinc-300 */
+  --color-sc-text-bright:    #e4e4e7; /* was zinc-200 */
+  --color-sc-text-strong:    #f4f4f5; /* was zinc-100 (near-white headings) */
+
+  /* Typography */
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+}
+
+html, body {
+  margin: 0;
+  background-color: var(--color-sc-bg);
+  color: var(--color-sc-text);
+  font-family: var(--font-sans);
+  /* Prevent horizontal pan on iOS Safari from any descendant
+   * accidentally overflowing the viewport. Belt-and-suspenders
+   * with AppShell's overflow-x-hidden - even a one-pixel slip in
+   * a future component can't surface as a left/right sliver. */
+  overflow-x: hidden;
+  /* Equal-width on iPhone Pro Max in landscape: pin width to 100%
+   * so neither html nor body can stretch past the viewport. */
+  width: 100%;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* ---- Animated background layer (SceneBackground) ----
+ * A fixed full-viewport canvas painted behind all content. Hidden by default;
+ * shown only when an engine is active. When on, the two shell roots go
+ * transparent (the body keeps painting var(--color-sc-bg)), so the motion shows
+ * through the gaps between panels. Off-state is pixel-identical to no canvas. */
+.sc-scene-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  /* The canvas is mounted INSIDE #root, so it must be negative: a positioned
+   * element at z-index 0 paints above all non-positioned in-flow content in
+   * the same stacking context, which put the (opaque) canvas over every panel
+   * and line of text. -1 keeps it below content but above the body fill. */
+  z-index: -1;
+  pointer-events: none;
+  display: none;
+}
+/* data-sc-bg is "on" (panels mode) or "full" (fullscreen mode); absent = off. */
+html[data-sc-bg] .sc-scene-canvas {
+  display: block;
+}
+/* Let the canvas show through the app shell's base fills. Surfaces (cards,
+ * sidebar, header) keep their own bg-sc-* so content stays readable. */
+html[data-sc-bg] .sc-shell-root {
+  background-color: transparent !important;
+}
+/* Scope the negative-z canvas inside #root's own stacking context so it can
+ * never slip beneath anything outside the app root. */
+html[data-sc-bg] #root {
+  position: relative;
+  z-index: 1;
+}
+/* Fullscreen mode: the chrome (sidebar, header, bottom nav - anything tagged
+ * .sc-chrome) drops its surface fill too, so the animation runs edge to edge.
+ * Borders stay, keeping the layout structure legible over the motion. The
+ * mobile bottom nav's own backdrop-blur is deliberately NOT cleared: page
+ * content scrolls beneath that fixed strip, and the blur keeps its labels
+ * readable while still showing the (blurred) animation through it. */
+html[data-sc-bg="full"] .sc-chrome {
+  background-color: transparent !important;
+}
+
+/* ---- Liquid glass (LiquidGlass component) ----
+ * Frosted, lightly-refractive translucent surfaces that let the animated
+ * background show through the chrome (sidebars/header/nav - .sc-chrome) and,
+ * optionally, the main content area (.sc-glass-panel). Gated by
+ * data-sc-glass="on"; strength scaled 0..1 by --sc-glass-chrome /
+ * --sc-glass-panels (written by applyLiquidGlass). Placed AFTER the
+ * data-sc-bg rules so, at equal specificity, glass wins over the plain
+ * transparent/opaque chrome fills. The unprefixed backdrop-filter carries the
+ * SVG displacement (Chromium); the -webkit- fallback is plain blur so the
+ * effect degrades to frosted glass where displacement is unsupported. */
+html[data-sc-glass="on"] .sc-chrome {
+  /* Scale tint AND blur straight from the slider (0 = fully transparent, so
+   * the animated background shows through the chrome at 0). Capped lower than
+   * before so max is glassy, not opaque. */
+  background-color: color-mix(in srgb, var(--color-sc-bg-raised) calc(var(--sc-glass-chrome, 0) * 55%), transparent) !important;
+  -webkit-backdrop-filter: saturate(150%) blur(calc(var(--sc-glass-chrome, 0) * 16px));
+  backdrop-filter: saturate(150%) blur(calc(var(--sc-glass-chrome, 0) * 16px)) url(#sc-liquid-glass);
+  border-color: color-mix(in srgb, white 14%, var(--color-sc-border)) !important;
+  /* Specular edges: a bright top hairline + a soft dark base give the pane
+   * depth, the signature "liquid glass" bevel. */
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, white calc(var(--sc-glass-chrome, 0) * 18%), transparent),
+    inset 0 -1px 0 0 color-mix(in srgb, black calc(var(--sc-glass-chrome, 0) * 22%), transparent);
+}
+/* Panels mode (fullscreen OFF): keep the animated background in the CONTENT
+ * area only - it must not bleed through the chrome (sidebars/header/nav).
+ * Glass makes the chrome translucent, so its backdrop-filter samples the
+ * canvas behind it and the animation shows across the sidebar. Force the
+ * chrome opaque and drop the backdrop sampling here; the bevel/border stay.
+ * In fullscreen (data-sc-bg="full") the glass chrome keeps frosting the
+ * animation edge to edge, which is the intended look. More specific than the
+ * glass rule above, so it wins. */
+html[data-sc-glass="on"][data-sc-bg="on"] .sc-chrome {
+  background-color: var(--color-sc-bg-raised) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Optional glass over the main content (the "full screen" target). At panels=0
+ * the tint is transparent and blur is 0, so content sits over the raw
+ * animation ("everything else stays animated"); raising it frosts the whole
+ * content backdrop. */
+html[data-sc-glass="on"] .sc-glass-panel {
+  background-color: color-mix(in srgb, var(--color-sc-surface) calc(var(--sc-glass-panels, 0) * 52%), transparent) !important;
+  -webkit-backdrop-filter: saturate(150%) blur(calc(var(--sc-glass-panels, 0) * 16px));
+  backdrop-filter: saturate(150%) blur(calc(var(--sc-glass-panels, 0) * 16px));
+}
+@media (prefers-reduced-motion: reduce) {
+  /* The displacement map is static, so nothing animates; but drop it anyway
+   * for users who opt out of motion, keeping just the frosted blur. */
+  html[data-sc-glass="on"] .sc-chrome {
+    backdrop-filter: saturate(150%) blur(calc(var(--sc-glass-chrome, 0) * 16px));
+  }
+}
+
+/* ---- Drop shadow on ALL text + icons ----
+ * text-shadow inherits, so setting it on <body> lifts every text node -
+ * including gradient-clipped text (the greeting) and the logo - with a tight
+ * edge shadow plus a softer, blurrier halo so text pops off busy backdrops.
+ * Applied at body level (not #root) so portaled menus/dialogs get it too. */
+body {
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.5),
+    0 2px 7px rgba(0, 0, 0, 0.35);
+}
+/* Form controls (button/input/textarea/select) get text-shadow: none from the
+ * browser's UA stylesheet, so they DON'T inherit the body shadow - that's why
+ * white button labels (New Chat, send, …) went flat. Force them to inherit it
+ * back so all white text keeps the shadow. */
+button,
+input,
+textarea,
+select {
+  text-shadow: inherit;
+}
+/* The greeting's grain overlay pseudo-element is text too; null its inherited
+ * shadow so the greeting isn't double-shadowed. */
+.sc-greeting::after {
+  text-shadow: none;
+}
+/* Icons: text-shadow doesn't apply to SVG, so give lucide icons an equivalent
+ * lift with a filter drop-shadow. Scoped to `.lucide` (every lucide-react
+ * icon) so functional SVGs - charts, graphs, the liquid-glass filter def -
+ * are untouched. */
+.lucide {
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5));
+}
+
+/* ---- Light mode fixups (data-sc-mode="light") ----
+ * The app is dark-first: surfaces come from theme tokens (already light in a
+ * light theme), but literal `text-white` and the black text/drop shadows are
+ * hardcoded and would break on a light background. Scope the fixes to light
+ * mode so dark themes are untouched. */
+/* 1. Literal white text would vanish on light surfaces - remap it to the
+ *    theme's bright (dark) text token. Higher specificity than Tailwind's
+ *    .text-white so no !important needed. */
+html[data-sc-mode="light"] .text-white {
+  color: var(--color-sc-text-bright);
+}
+/* …but KEEP it white where it sits on a colored/gradient/accent fill (buttons,
+ *    badges) - white stays readable there in both modes. */
+html[data-sc-mode="light"] [class*="bg-sc-accent"].text-white,
+html[data-sc-mode="light"] [class*="bg-gradient"].text-white,
+html[data-sc-mode="light"] [class*="bg-emerald"].text-white,
+html[data-sc-mode="light"] [class*="bg-green-"].text-white,
+html[data-sc-mode="light"] [class*="bg-red"].text-white,
+html[data-sc-mode="light"] [class*="bg-rose"].text-white,
+html[data-sc-mode="light"] [class*="bg-blue"].text-white,
+html[data-sc-mode="light"] [class*="bg-indigo"].text-white,
+html[data-sc-mode="light"] [class*="bg-violet"].text-white,
+html[data-sc-mode="light"] [class*="bg-purple"].text-white,
+html[data-sc-mode="light"] [class*="bg-amber"].text-white,
+html[data-sc-mode="light"] [class*="bg-sc-verb"].text-white,
+html[data-sc-mode="light"] [class*="bg-sc-completion"].text-white,
+html[data-sc-mode="light"] [class*="bg-sc-error"].text-white {
+  color: #ffffff;
+}
+/* 2. Soften the shadows - a heavy black halo behind dark-on-light text reads
+ *    as a smudge. Keep a faint lift. */
+html[data-sc-mode="light"] body {
+  text-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.12);
+}
+html[data-sc-mode="light"] .lucide {
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.16));
+}
+html[data-sc-mode="light"] .sc-greeting {
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.18);
+}
+
+/* ---- Animated accent gradient greeting (chat EmptyState) ----
+ * The greeting text is painted with a gradient built from the live accent
+ * ramp (--color-sc-accent*), so it mirrors the system appearance instead of
+ * a fixed gold. The gradient slowly flows left↔right; a film-grain layer on
+ * ::after (the SAME glyphs, via content:attr(data-text) + background-clip:text)
+ * flickers over it in `overlay` blend for a filmic texture. Both honor
+ * prefers-reduced-motion. */
+.sc-greeting {
+  position: relative;
+  display: inline-block;
+  /* Oil-on-water / lava-lamp fill. Instead of one linear band sliding
+   * sideways, five soft radial "blobs" of different accent depths (bright
+   * tints → deep near-black, via color-mix) float over a base wash. Each
+   * blob orbits on its own slow, non-synchronized path (sc-oil-drift), so
+   * the color pools, swirls, and rotates through the letters organically
+   * rather than sweeping left↔right. */
+  background-image:
+    radial-gradient(60% 80% at 50% 50%, color-mix(in srgb, var(--color-sc-accent) 32%, #ffffff) 0%, transparent 60%),
+    radial-gradient(55% 75% at 50% 50%, color-mix(in srgb, var(--color-sc-accent-strong) 55%, #000000) 0%, transparent 58%),
+    radial-gradient(70% 65% at 50% 50%, var(--color-sc-accent-strong) 0%, transparent 62%),
+    radial-gradient(58% 70% at 50% 50%, var(--color-sc-accent-hover) 0%, transparent 60%),
+    radial-gradient(50% 62% at 50% 50%, color-mix(in srgb, var(--color-sc-accent) 48%, #000000) 0%, transparent 56%),
+    linear-gradient(125deg, var(--color-sc-accent) 0%, var(--color-sc-accent-hover) 55%, var(--color-sc-accent) 100%);
+  background-size:
+    210% 210%, 190% 230%, 235% 205%, 205% 195%, 220% 215%, 170% 170%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  /* Override the inherited body double-halo (which reads as a muddy glow
+   * behind gradient-clipped text). Use one clean shadow that drops lower -
+   * a proper drop shadow under the oily gradient. */
+  text-shadow: 0 3px 5px rgba(0, 0, 0, 0.4);
+  /* Slow organic drift of the blobs + a gentle iridescent hue shimmer. */
+  animation:
+    sc-oil-drift 21s ease-in-out infinite,
+    sc-greeting-iris 12s ease-in-out infinite;
+}
+.sc-greeting::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  /* Grayscale fractal noise tile (feTurbulence, saturation 0) - inline data
+   * URI so it's CSP-safe and needs no asset. */
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='160'%20height='160'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.85'%20numOctaves='2'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20type='saturate'%20values='0'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  mix-blend-mode: overlay;
+  opacity: 0.6;
+  pointer-events: none;
+  animation: sc-greeting-grain 0.5s steps(4) infinite;
+}
+/* Each of the five blobs (first five position pairs) orbits its own loop at
+ * its own phase; the base linear wash (last pair) drifts slowly too. The
+ * loops are ellipses with offset centers, so the blobs never move in unison -
+ * they merge and separate like oil on water / lava-lamp globs. */
+@keyframes sc-oil-drift {
+  0% {
+    background-position: 18% 28%, 74% 40%, 46% 74%, 84% 66%, 22% 82%, 0% 50%;
+  }
+  20% {
+    background-position: 62% 54%, 34% 68%, 78% 44%, 44% 88%, 58% 34%, 25% 42%;
+  }
+  40% {
+    background-position: 82% 22%, 56% 24%, 24% 60%, 66% 30%, 88% 58%, 45% 60%;
+  }
+  60% {
+    background-position: 44% 82%, 86% 52%, 58% 18%, 18% 62%, 36% 24%, 62% 46%;
+  }
+  80% {
+    background-position: 14% 52%, 46% 84%, 88% 68%, 58% 82%, 68% 88%, 32% 56%;
+  }
+  100% {
+    background-position: 18% 28%, 74% 40%, 46% 74%, 84% 66%, 22% 82%, 0% 50%;
+  }
+}
+@keyframes sc-greeting-iris {
+  0%, 100% { filter: hue-rotate(-12deg) saturate(1.05); }
+  50% { filter: hue-rotate(12deg) saturate(1.25); }
+}
+@keyframes sc-greeting-grain {
+  0%   { background-position: 0 0; }
+  25%  { background-position: -34px 14px; }
+  50%  { background-position: 20px -26px; }
+  75%  { background-position: -16px 30px; }
+  100% { background-position: 8px -6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-greeting { animation: none; }
+  .sc-greeting::after { animation: none; }
+}
+
+/* Message entrance animation */
+@keyframes fadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Hide scrollbars globally while keeping scroll functional */
+.chat-thread-scroll,
+.overflow-y-auto {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.chat-thread-scroll::-webkit-scrollbar,
+.overflow-y-auto::-webkit-scrollbar {
+  display: none;
+}

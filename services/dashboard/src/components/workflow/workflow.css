@@ -1,0 +1,76 @@
+/* Strip React Flow's default node-wrapper chrome on every node type
+ * we render. Each custom type still gets its own dark card from the
+ * inner WorkflowNode markup. We list every type explicitly so a stray
+ * "output" wrapper (e.g. from old persisted data still in transit) can
+ * never paint a white pill underneath our card. */
+.workflow-flow .react-flow__node-assistant,
+.workflow-flow .react-flow__node-agent,
+.workflow-flow .react-flow__node-tool,
+.workflow-flow .react-flow__node-mcp,
+.workflow-flow .react-flow__node-skill,
+.workflow-flow .react-flow__node-trigger,
+.workflow-flow .react-flow__node-output,
+.workflow-flow .react-flow__node-default,
+.workflow-flow .react-flow__node-group,
+.workflow-flow .react-flow__node-workflowOutput,
+.workflow-flow .react-flow__node-logic,
+.workflow-flow .react-flow__node-io {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: inherit;
+  padding: 0 !important;
+  text-align: left;
+  width: auto !important;
+  height: auto !important;
+}
+
+.workflow-flow .react-flow__node-assistant.selected,
+.workflow-flow .react-flow__node-agent.selected,
+.workflow-flow .react-flow__node-tool.selected,
+.workflow-flow .react-flow__node-mcp.selected,
+.workflow-flow .react-flow__node-skill.selected,
+.workflow-flow .react-flow__node-trigger.selected,
+.workflow-flow .react-flow__node-output.selected,
+.workflow-flow .react-flow__node-default.selected,
+.workflow-flow .react-flow__node-group.selected,
+.workflow-flow .react-flow__node-workflowOutput.selected,
+.workflow-flow .react-flow__node-logic.selected,
+.workflow-flow .react-flow__node-io.selected,
+.workflow-flow .react-flow__node:focus,
+.workflow-flow .react-flow__node:focus-visible {
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* Connection drag visual feedback. React Flow adds these classes
+ * to handles during a drag: `connecting` while the source is being
+ * dragged; `valid` on hover-targets that pass isValidConnection. We
+ * paint the visible disc (sibling div inside our GrabHandle wrapper)
+ * green for valid and red for invalid. The handle itself is
+ * transparent - our colored disc is the next sibling in the DOM. */
+.workflow-flow .react-flow__handle.connecting {
+  animation: sc-handle-pulse 1.2s ease-in-out infinite;
+}
+.workflow-flow .react-flow__handle.connecting + div {
+  background-color: rgb(59 130 246) !important; /* blue-500 */
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.25);
+}
+.workflow-flow .react-flow__handle.connectingto.valid + div {
+  background-color: rgb(34 197 94) !important;  /* green-500 */
+  box-shadow: 0 0 0 5px rgba(34, 197, 94, 0.35);
+}
+.workflow-flow .react-flow__handle.connectingto:not(.valid) + div {
+  background-color: rgb(239 68 68) !important;  /* red-500 */
+  box-shadow: 0 0 0 5px rgba(239, 68, 68, 0.35);
+}
+@keyframes sc-handle-pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.55; }
+}
+
+.workflow-flow .react-flow__connection-path {
+  stroke: rgb(59 130 246) !important;
+  stroke-width: 2.5 !important;
+}

@@ -1,0 +1,317 @@
+networks:
+  sandcastles-net:
+    driver: bridge
+
+volumes:
+  sandcastles-postgres-data:
+  sandcastles-redis-data:
+  sandcastles-workspace:
+  sandcastles-caddy-data:
+  sandcastles-caddy-config:
+  sandcastles-searxng-data:
+
+services:
+  # Build/login utility; the API launches one isolated container per queued job.
+  sandcastles-voice-worker:
+    profiles: ["voice-cli"]
+    build:
+      context: ./services/voice-worker
+    image: sandcastles-voice-worker:local
+    command: ["codex", "--version"]
+
+  sandcastles-postgres:
+    image: pgvector/pgvector:0.8.2-pg17
+    container_name: sandcastles-postgres
+    restart: unless-stopped
+    networks:
+      - sandcastles-net
+    volumes:
+      - sandcastles-postgres-data:/var/lib/postgresql/data
+      # NOTE: schema creation is owned by the sandcastles-migrate step
+      # (scripts/migrate.mjs -> migrate-000-baseline-*.sql), NOT an initdb.d
+      # script. A fresh database must start empty so the baseline builds the
+      # whole schema; the old init-db.sql bootstrap is superseded.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  sandcastles-redis:
+    image: redis:7.4.8-alpine
+    container_name: sandcastles-redis
+    restart: unless-stopped
+    networks:
+      - sandcastles-net
+    volumes:
+      - sandcastles-redis-data:/data
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # v1.4.1 — SearXNG metasearch (primary backend for the web_search
+  # tool). Brave Search API is the strict-failure fallback (lives in
+  # lib/tools/web-search.ts, no separate container needed).
+  #
+  # Bound only to the internal sandcastles-net bridge — no host port
+  # exposure. The API container reaches it at
+  # http://sandcastles-searxng:8080/.
+  sandcastles-searxng:
+    image: searxng/searxng:2026.4.29-cba0cffa8
+    container_name: sandcastles-searxng
+    restart: unless-stopped
+    networks:
+      - sandcastles-net
+    volumes:
+      - ./config/searxng:/etc/searxng:ro
+      - sandcastles-searxng-data:/var/cache/searxng
+    environment:
+      SEARXNG_BASE_URL: "http://sandcastles-searxng:8080/"
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?SEARXNG_SECRET must be set in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/healthz | grep -q OK || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  sandcastles-litellm:
+    image: ghcr.io/berriai/litellm:v1.82.3-stable.patch.2
+    container_name: sandcastles-litellm
+    # Lets the container reach services on the Docker host (LM Studio, Pocket TTS).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    networks:
+      - sandcastles-net
+    # Loopback-only (auth-hardening): the api reaches LiteLLM over the
+    # internal docker network; this publish exists purely for operator
+    # debugging from the docker host. LiteLLM's API is master-key-authed,
+    # but its admin UI should never face a network by default.
+    ports:
+      - "127.0.0.1:4000:4000"
+    volumes:
+      - ./config/litellm/config.yaml:/app/config.yaml:ro
+    command: --config /app/config.yaml --port 4000
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')\""]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # One-shot schema migration step. Runs the versioned migration runner
+  # (scripts/migrate.mjs) against Postgres BEFORE the API starts, so a fresh
+  # install builds the full schema + reference data from zero automatically,
+  # while an existing database is left untouched (the baseline resolves to a
+  # no-op). Reuses the API image only for its Node runtime + `pg` module; the
+  # runner and the SQL migrations are bind-mounted from ./scripts.
+  sandcastles-migrate:
+    image: sandcastles-api:local
+    container_name: sandcastles-migrate
+    restart: "no"
+    networks:
+      - sandcastles-net
+    working_dir: /app
+    volumes:
+      - ./scripts:/app/scripts:ro
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@sandcastles-postgres:5432/${POSTGRES_DB}
+    command: ["node", "/app/scripts/migrate.mjs", "up"]
+    depends_on:
+      sandcastles-postgres:
+        condition: service_healthy
+
+  sandcastles-api:
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile
+    # Explicit tag so the sandcastles-migrate step can reuse this exact image.
+    image: sandcastles-api:local
+    container_name: sandcastles-api
+    # Lets the container reach services on the Docker host (LM Studio, Pocket TTS).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    # Caps memory so the Node process can read a
+    # real memory.max via cgroup; otherwise /proc/meminfo inside Docker reports
+    # the host kernel's view (~16 GiB) and the home gauge lies.
+    mem_limit: 6g
+    networks:
+      - sandcastles-net
+    # Loopback-only (auth-hardening): all real traffic enters through Caddy
+    # (80/443), which proxies /v1 and /ws. This direct publish is for local
+    # smoke tests and operator curls from the docker host only.
+    ports:
+      - "127.0.0.1:3100:3000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - sandcastles-workspace:/workspace
+      - ./skills:/app/skills
+      - ./projects:/app/projects
+      # CLI (built dist + node_modules) for the in-browser Terminal page.
+      # Read-only, pure-JS (commander only) so it runs on the Alpine/musl
+      # runtime; the bridge spawns it per session (routes/terminal.ts).
+      - ./cli:/app/cli:ro
+      - ./config/google:/app/config/google:ro
+      - ./config/workstation.json:/app/config/workstation.json:ro
+      - ./config/sandcastles.yaml:/app/config/sandcastles.yaml:ro
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@sandcastles-postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@sandcastles-redis:6379
+      LITELLM_URL: http://sandcastles-litellm:4000
+      # v1.4.1 — web_search backends. SearXNG primary (internal),
+      # Brave fallback (external API). Brave key from Vault/.env.
+      SEARXNG_URL: http://sandcastles-searxng:8080
+      BRAVE_API_KEY: ${BRAVE_API_KEY:-}
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
+      FIRECRAWL_API_KEY_BACKUP: ${FIRECRAWL_API_KEY_BACKUP:-}
+      LITELLM_API_KEY: ${LITELLM_MASTER_KEY}
+      DEFAULT_MODEL: claude-sonnet
+      NODE_ENV: production
+      PORT: "3000"
+      # Structured logging (pino). LOG_PROMPTS=true additionally logs full
+      # prompt/response payloads to stdout - debug only, off by default.
+      SERVICE_NAME: sandcastles-api
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_PROMPTS: ${LOG_PROMPTS:-false}
+      # Sentry-compatible error tracking (self-hosted GlitchTip, see
+      # docker-compose.glitchtip.yml). Empty = SDK disabled entirely.
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SANDBOX_MEMORY_MB: ${SANDBOX_MEMORY_MB:-512}
+      SANDBOX_TIMEOUT_S: ${SANDBOX_TIMEOUT_S:-30}
+      SANDBOX_NETWORK: ${SANDBOX_NETWORK:-none}
+      WORKSPACE_DIR: /workspace
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      # xAI key powers the Grok Voice realtime gateway (/v1/voice/grok-live).
+      XAI_API_KEY: ${XAI_API_KEY:-}
+      # Higgsfield — video generation (text2image -> image2video pipeline).
+      HIGGSFIELD_API_KEY_ID: ${HIGGSFIELD_API_KEY_ID:-}
+      HIGGSFIELD_API_KEY_SECRET: ${HIGGSFIELD_API_KEY_SECRET:-}
+      # Provider keys for the catalog-drift refresh (provider-refresh.ts). Empty
+      # ones are skipped; LM_STUDIO_BASE_URL points at the workstation when up.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LM_STUDIO_BASE_URL: ${LM_STUDIO_BASE_URL:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      SANDY_VOICE_TOKEN: ${SANDY_VOICE_TOKEN:-}
+      SANDY_CONTROL_TOKEN: ${SANDY_CONTROL_TOKEN:-}
+      SANDY_ACTION_PROVIDER_URL: ${SANDY_ACTION_PROVIDER_URL:-}
+      SANDY_ACTION_PROVIDER_TOKEN: ${SANDY_ACTION_PROVIDER_TOKEN:-}
+      SANDY_VOICE_ROUTER_MODEL: ${SANDY_VOICE_ROUTER_MODEL:-claude-haiku}
+      SANDY_VOICE_JOBS_ENABLED: "${SANDY_VOICE_JOBS_ENABLED:-false}"
+      SANDY_VOICE_JOB_CONCURRENCY: "${SANDY_VOICE_JOB_CONCURRENCY:-2}"
+      SANDY_VOICE_JOB_TIMEOUT_SECONDS: "${SANDY_VOICE_JOB_TIMEOUT_SECONDS:-1800}"
+      SANDY_VOICE_WORKER_IMAGE: "${SANDY_VOICE_WORKER_IMAGE:-sandcastles-voice-worker:local}"
+      SANDY_CODEX_AUTH_VOLUME: "${SANDY_CODEX_AUTH_VOLUME:-sandcastles-voice-codex}"
+      SANDY_CLAUDE_AUTH_VOLUME: "${SANDY_CLAUDE_AUTH_VOLUME:-sandcastles-voice-claude}"
+      SANDY_CLAUDE_MONTHLY_LIMIT_USD: "${SANDY_CLAUDE_MONTHLY_LIMIT_USD:-0}"
+      SANDY_CLAUDE_JOB_LIMIT_USD: "${SANDY_CLAUDE_JOB_LIMIT_USD:-1}"
+      SANDY_CLAUDE_WARN_USD: "${SANDY_CLAUDE_WARN_USD:-0}"
+      SANDY_VOICE_PROJECT_WORKERS: "${SANDY_VOICE_PROJECT_WORKERS:-{}}"
+      SANDY_VOICE_ENABLED: ${SANDY_VOICE_ENABLED:-0}
+      SANDY_OWNER_SETUP: ${SANDY_OWNER_SETUP:-}
+      FEEDBACK_EMAIL: ${FEEDBACK_EMAIL:-}
+      ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:-}
+      SANDY_POCKET_TTS_ENDPOINT: ${SANDY_POCKET_TTS_ENDPOINT:-}
+      SANDY_VOICE_TEXT_MODEL: ${SANDY_VOICE_TEXT_MODEL:-}
+      SANDY_VOICE_MODEL: ${SANDY_VOICE_MODEL:-}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRY: ${JWT_EXPIRY:-24h}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-}
+      TELEGRAM_ALLOWED_USER: ${TELEGRAM_ALLOWED_USER:-}
+      # D2 — per-channel notification recipients. Empty default; helper
+      # throws NotificationNotConfiguredError if unset when sentinel used.
+      NOTIFICATION_EMAIL: ${NOTIFICATION_EMAIL:-}
+      NOTIFICATION_TELEGRAM: ${NOTIFICATION_TELEGRAM:-}
+      NOTIFICATION_DISCORD: ${NOTIFICATION_DISCORD:-}
+      NOTIFICATION_PUSH: ${NOTIFICATION_PUSH:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # Read-path memory scanner: enforce drops block-tier (prompt-injection,
+      # credential, ssh-backdoor, invisible-unicode) items from retrieved memory
+      # before they reach the prompt. Reviewed safe on the existing corpus (0
+      # blocks across facts/core-memory/messages). Override to log_only via .env
+      # to revert without a redeploy. Alert on a block so poisoning is visible.
+      SCAN_MODE: ${SCAN_MODE:-enforce}
+      SCAN_ALERT_ON_HIGH: ${SCAN_ALERT_ON_HIGH:-true}
+      COST_ALERT_DAILY: ${COST_ALERT_DAILY:-10.00}
+      COST_ALERT_MONTHLY: ${COST_ALERT_MONTHLY:-100.00}
+      GOOGLE_SERVICE_ACCOUNT_PATH: /app/config/google/service-account.json
+      GOOGLE_CALENDAR_ID: ${GOOGLE_CALENDAR_ID:-primary}
+      GMAIL_ADDRESS: ${GMAIL_ADDRESS:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+      GMAIL_IMAP_HOST: ${GMAIL_IMAP_HOST:-imap.gmail.com}
+      GMAIL_IMAP_PORT: ${GMAIL_IMAP_PORT:-993}
+      GMAIL_SMTP_HOST: ${GMAIL_SMTP_HOST:-smtp.gmail.com}
+      GMAIL_SMTP_PORT: ${GMAIL_SMTP_PORT:-465}
+      FACT_EXTRACTION_ENABLED: ${FACT_EXTRACTION_ENABLED:-true}
+      FACT_EXTRACTION_MODEL: ${FACT_EXTRACTION_MODEL:-claude-haiku}
+      CORE_MEMORY_MAX_ITEMS: ${CORE_MEMORY_MAX_ITEMS:-20}
+      CONVERSATION_SUMMARY_THRESHOLD: ${CONVERSATION_SUMMARY_THRESHOLD:-30}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
+      WEEKLY_REPORT_DAY: ${WEEKLY_REPORT_DAY:-0}
+      WEEKLY_REPORT_HOUR: ${WEEKLY_REPORT_HOUR:-0}
+    depends_on:
+      sandcastles-migrate:
+        condition: service_completed_successfully
+      sandcastles-postgres:
+        condition: service_healthy
+      sandcastles-redis:
+        condition: service_healthy
+      sandcastles-litellm:
+        condition: service_healthy
+      sandcastles-searxng:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:3000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  sandcastles-caddy:
+    # Reap orphaned TLS health-check helpers instead of accumulating zombies.
+    init: true
+    image: caddy:2.9.1-alpine
+    container_name: sandcastles-caddy
+    restart: unless-stopped
+    networks:
+      - sandcastles-net
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./config/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./config/caddy/certs:/etc/caddy/certs:ro
+      - sandcastles-caddy-data:/data
+      - sandcastles-caddy-config:/config
+      - ./services/dashboard/dist:/srv:ro
+    depends_on:
+      sandcastles-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-check-certificate -q -O /dev/null https://localhost/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

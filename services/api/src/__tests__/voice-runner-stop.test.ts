@@ -1,0 +1,11 @@
+import {test,mock} from "node:test";import assert from "node:assert/strict";import {PassThrough} from "node:stream";
+let checks=0,allowed=0,starts=0,created=0,removed=0,killed=0;let release:(v:any)=>void=()=>{};
+mock.module("../lib/db.js",{namedExports:{query:async()=>({rowCount:++checks<=allowed?1:0,rows:[]})}});
+mock.module("node:fs/promises",{namedExports:{readFile:async()=>"{}"}});
+mock.module("../lib/config/env.js",{namedExports:{config:{WORKSPACE_DIR:"/workspace",SANDY_CODEX_AUTH_VOLUME:"fixture"}}});
+mock.module("../lib/docker.js",{defaultExport:{getContainer:()=>({inspect:async()=>({Mounts:[{Destination:"/workspace",Source:"/volume"}]})}),getVolume:()=>({inspect:async()=>({})}),createContainer:async()=>{created++;return {attach:async()=>new PassThrough(),start:async()=>{starts++;},wait:()=>new Promise(r=>{release=r;}),kill:async()=>{killed++;release({StatusCode:137});},remove:async()=>{removed++;}};},modem:{demuxStream:()=>{}}}});
+const {runVoiceCli}=await import("../lib/voice/job-runner.js");
+const options={id:"12345678-1234-4234-a234-123456789012",worker:"codex" as const,directory:"/workspace/voice-jobs/12345678-1234-4234-a234-123456789012",prompt:"Add a README",budget:0,onLine:async()=>{}};
+test("a stop before setup cannot create a worker",async()=>{allowed=0;checks=0;await assert.rejects(runVoiceCli(options),/stopped before/);assert.equal(created,0);});
+test("a stop while setting up cannot start the container",async()=>{allowed=1;checks=0;await assert.rejects(runVoiceCli(options),/stopped before execution/);assert.equal(starts,0);assert.equal(removed,1);});
+test("a running worker observes durable stop state and terminates",async()=>{allowed=2;checks=0;const result=await runVoiceCli(options);assert.equal(starts,1);assert.equal(killed,1);assert.equal(result.exitCode,137);});

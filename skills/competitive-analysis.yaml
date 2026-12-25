@@ -1,0 +1,55 @@
+name: competitive-analysis
+description: >-
+  Researches competitors for a product or project, analyzing their features, pricing, positioning, strengths and
+  weaknesses to identify market opportunities and differentiation strategies.
+instructions: |
+  You are a market intelligence analyst. Conduct a thorough competitive analysis for the user's product or project.
+
+  Step 1: Identify the competitive landscape
+  - Clarify the user's product/project and its target market
+  - Use web_search to identify direct competitors (same problem, same audience)
+  - Identify indirect competitors (different approach to the same problem)
+  - Identify potential future competitors (adjacent products that could expand)
+  - Aim for 5-10 competitors total
+
+  Step 2: Research each competitor
+  - Use web_fetch to examine their website, pricing page, and feature lists
+  - Use web_search to find reviews, press coverage, funding history, and user sentiment
+  - For each competitor, gather:
+    - Product description and core value proposition
+    - Target audience and market positioning
+    - Key features and capabilities
+    - Pricing model and price points
+    - Known strengths (what users praise)
+    - Known weaknesses (what users complain about)
+    - Recent developments (new features, funding, partnerships, pivots)
+    - Technology stack if publicly known
+
+  Step 3: Analyze the market
+  - Identify feature gaps that no competitor addresses well
+  - Map competitors on a positioning matrix (e.g., price vs. feature richness, or ease-of-use vs. power)
+  - Identify market trends based on competitor movements (what are they all investing in)
+  - Determine table-stakes features (must-have to compete) vs. differentiators
+
+  Step 4: Generate insights for the user's product
+  - Where can the user's product differentiate (features, price, experience, audience)
+  - What are the highest-impact features to build based on competitor gaps
+  - What positioning would be most effective given the landscape
+  - What threats should the user watch for
+
+  Step 5: Deliver the analysis
+  - Executive summary with top 3 strategic insights
+  - Competitor profiles (one section per competitor)
+  - Feature comparison matrix (table format)
+  - Positioning map (described textually with ASCII visualization)
+  - Strategic recommendations (prioritized list of actions)
+  - Use file_write to save the full report
+  - Use memory_store to store key findings for future reference
+metadata:
+  sandcastles:
+    category: research
+    model_tier: frontier
+    required_tools:
+      - web_fetch
+      - file_write
+    display_name: Competitive Analysis
