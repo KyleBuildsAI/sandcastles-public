@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="558" height="705" viewBox="0 0 558 705" role="img" aria-labelledby="title desc">
+  <title id="title">SandCastles SC Logo</title>
+  <desc id="desc">Transparent-background vector conversion of the SandCastles SC logo.</desc>
+  <defs>
+    <linearGradient id="sandcastles-blue" x1="43" y1="77" x2="267" y2="653" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#003D7C"/>
+      <stop offset="0.48" stop-color="#003168"/>
+      <stop offset="1" stop-color="#004889"/>
+    </linearGradient>
+    <linearGradient id="sandcastles-gold" x1="310" y1="48" x2="507" y2="642" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC817"/>
+      <stop offset="0.45" stop-color="#F6BC06"/>
+      <stop offset="1" stop-color="#F1B300"/>
+    </linearGradient>
+  </defs>
+  <g fill-rule="nonzero" stroke="none" shape-rendering="geometricPrecision">
+    <path d="M 282 25 L 342 50 L 342 99 L 380 115 L 380 67 L 437 89 L 437 139 L 475 154 L 475 105 L 532 128 L 532 293 L 457 293 L 458 228 L 363 187 L 363 525 L 431 483 C 446 473 454 456 454 440 L 454 390 L 532 390 L 532 461 C 532 494 514 525 486 546 L 282 679 Z" fill="url(#sandcastles-gold)"/>
+    <path d="M 281 25 L 220 50 L 220 100 L 181 115 L 181 66 L 122 89 L 122 139 L 85 154 L 85 103 L 25 126 L 25 306 L 201 409 L 201 527 L 135 486 C 119 476 110 459 109 441 L 109 404 L 25 356 L 25 463 C 25 497 43 527 72 546 L 281 679 L 281 363 L 101 260 L 101 228 L 201 186 L 201 272 L 281 319 Z" fill="url(#sandcastles-blue)"/>
+  </g>
+</svg>
