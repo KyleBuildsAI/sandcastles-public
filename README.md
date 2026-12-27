@@ -2,7 +2,7 @@
 
 # SandCastles
 
-A self-hosted dashboard for assigning work to AI agents, following their progress, and reviewing their code.
+SandCastles is a self-hosted AI harness. Route work to local or cloud models, give agents tools and memory, and review what they do.
 
 **[Explore the interactive demo](https://kylebuildsai.github.io/sandcastles-public/#tour/evolution)** &nbsp; | &nbsp; **[Quick start](#quick-start)** &nbsp; | &nbsp; [Website](https://kylebuildsai.github.io/sandcastles-public/)
 
@@ -17,11 +17,14 @@ A self-hosted dashboard for assigning work to AI agents, following their progres
 
 ## Follow a change from request to review
 
-The demo uses fictional data. You can browse the dashboard without signing in. It's read-only, so you can't send messages or run a live agent.
+Explore 55 pages with sample projects, conversations, and costs. The demo is read-only. You can browse without signing in, and nothing you click will run an agent or send a message.
 
 1. In **[Chat](https://kylebuildsai.github.io/sandcastles-public/#tour/chat)**, read the request to export only the rows that match the current filters.
 2. In **[Multi-Agents](https://kylebuildsai.github.io/sandcastles-public/#tour/multi-agents)**, follow the team as it plans, builds, and checks the change.
 3. In **[Code](https://kylebuildsai.github.io/sandcastles-public/#tour/code)**, review the diff and check which rows make it into the CSV.
+4. In **[Trace](https://kylebuildsai.github.io/sandcastles-public/#tour/trace)**, expand a step to inspect its tool calls, timing, and cost.
+
+The tour covers the public dashboard, including optional Voice, and previews [Atlas](https://kylebuildsai.github.io/sandcastles-public/#tour/atlas), [Trace](https://kylebuildsai.github.io/sandcastles-public/#tour/trace), [Ideas](https://kylebuildsai.github.io/sandcastles-public/#tour/ideas), and [Vault](https://kylebuildsai.github.io/sandcastles-public/#tour/vault). These previews go beyond the current public release.
 
 ## What you can do on your own server
 
@@ -29,10 +32,14 @@ Choose a model for each job, give an agent access to the tools it needs, and ins
 
 | Task | Where to look |
 | --- | --- |
-| Give a team a goal and review its work | Multi-Agents, Tasks, Code |
-| Research a question or compare sources | Deep Thought, Deep Research, Library |
-| Automate recurring work | Workflows, Loops, Schedules |
-| Check model usage, spending, and errors | Routing, Cost, Alerts, Evolution |
+| Choose which models handle each task | [Models](https://kylebuildsai.github.io/sandcastles-public/#tour/models), [Routing](https://kylebuildsai.github.io/sandcastles-public/#tour/routing) |
+| Control what agents can use and remember | [Tools](https://kylebuildsai.github.io/sandcastles-public/#tour/tools), [Memory](https://kylebuildsai.github.io/sandcastles-public/#tour/memory), [Trust](https://kylebuildsai.github.io/sandcastles-public/#tour/trust) |
+| Give a team a goal and review its work | [Multi-Agents](https://kylebuildsai.github.io/sandcastles-public/#tour/multi-agents), [Work](https://kylebuildsai.github.io/sandcastles-public/#tour/work), [Code](https://kylebuildsai.github.io/sandcastles-public/#tour/code) |
+| Research a question or compare sources | [Deep Thought](https://kylebuildsai.github.io/sandcastles-public/#tour/deep-thought), [Deep Research](https://kylebuildsai.github.io/sandcastles-public/#tour/deep-research), [Library](https://kylebuildsai.github.io/sandcastles-public/#tour/library) |
+| Automate recurring work | [Workflows](https://kylebuildsai.github.io/sandcastles-public/#tour/workflows), [Loops](https://kylebuildsai.github.io/sandcastles-public/#tour/loops), [Scheduled Tasks](https://kylebuildsai.github.io/sandcastles-public/#tour/schedules) |
+| Check usage, spending, and errors | [Cost](https://kylebuildsai.github.io/sandcastles-public/#tour/cost), [Observability](https://kylebuildsai.github.io/sandcastles-public/#tour/observability), [Alerts](https://kylebuildsai.github.io/sandcastles-public/#tour/alerts) |
+
+The demo's searchable model registry is a snapshot. The models available on your server depend on your provider accounts and local endpoints.
 
 [Feature tour](#feature-tour) | [Architecture](#architecture) | [Configuration](#configuration) | [Troubleshooting](#troubleshooting)
 
